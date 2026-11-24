@@ -26,10 +26,12 @@ class ApplicationController extends Controller
                 $term = '%'.trim($request->string('q')).'%';
 
                 $query->where(fn ($q) => $q
-                    ->whereHas('student', fn ($s) => $s->where('name', 'like', $term)->orWhere('email', 'like', $term))
+                    ->whereHas('student', fn ($s) => $s->withTrashed()->where('name', 'like', $term)->orWhere('email', 'like', $term))
                     ->orWhereHas('program', fn ($p) => $p->where('name', 'like', $term)));
             })
-            ->with(['student', 'program'])
+            // withTrashed: a student can archive (soft-delete) their account
+            // but their past applications still need to show up here.
+            ->with(['student' => fn ($q) => $q->withTrashed(), 'program'])
             ->latest('submission_date')
             ->latest('id')
             ->paginate(15)
@@ -47,7 +49,7 @@ class ApplicationController extends Controller
         $this->authorize('view', $application);
 
         $application->load([
-            'student.studentProfile',
+            'student' => fn ($q) => $q->withTrashed()->with('studentProfile'),
             'program.requirements.requirementType',
             'documents.requirementType',
             'reviews.reviewer',

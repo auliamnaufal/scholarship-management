@@ -43,10 +43,6 @@ class RegisteredUserController extends Controller
             'password' => Hash::make($request->password),
         ]);
 
-        // Public self-registration is for students applying to scholarships;
-        // reviewer/coordinator accounts are created by a coordinator instead.
-        // findOrCreate (not assignRole('student')) so this works even before
-        // the seeder has run (e.g. a fresh test DB).
         $user->assignRole(Role::findOrCreate('student'));
 
         event(new Registered($user));

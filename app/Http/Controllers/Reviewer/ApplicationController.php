@@ -26,7 +26,7 @@ class ApplicationController extends Controller
         $this->authorize('view', $application);
 
         $application->load([
-            'student.studentProfile',
+            'student' => fn ($q) => $q->withTrashed()->with('studentProfile'),
             'program.requirements.requirementType',
             'documents.requirementType',
             'reviews.reviewer',

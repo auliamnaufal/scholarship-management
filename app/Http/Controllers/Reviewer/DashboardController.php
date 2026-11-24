@@ -22,15 +22,19 @@ class DashboardController extends Controller
             $term = '%'.trim($term).'%';
 
             $query->where(fn ($q) => $q
-                ->whereHas('student', fn ($s) => $s->where('name', 'like', $term)->orWhere('email', 'like', $term))
+                ->whereHas('student', fn ($s) => $s->withTrashed()->where('name', 'like', $term)->orWhere('email', 'like', $term))
                 ->orWhereHas('program', fn ($p) => $p->where('name', 'like', $term)));
         };
+
+        // withTrashed: a student can archive (soft-delete) their account but
+        // their past applications still need to show up for review.
+        $withStudent = fn ($query) => $query->with(['student' => fn ($q) => $q->withTrashed(), 'program']);
 
         $claimable = Application::query()
             ->where('status', ApplicationStatus::Submitted)
             ->whereHas('program', $notMine)
             ->when($request->filled('claim_q'), fn ($query) => $search($query, $request->string('claim_q')))
-            ->with(['student', 'program'])
+            ->tap($withStudent)
             ->latest('submission_date')
             ->get();
 
@@ -41,14 +45,14 @@ class DashboardController extends Controller
                 $query->where('reviewer_id', Auth::id());
             })
             ->when($request->filled('review_q'), fn ($query) => $search($query, $request->string('review_q')))
-            ->with(['student', 'program'])
+            ->tap($withStudent)
             ->latest('submission_date')
             ->get();
 
         $allSubmissions = Application::query()
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')))
             ->when($request->filled('q'), fn ($query) => $search($query, $request->string('q')))
-            ->with(['student', 'program'])
+            ->tap($withStudent)
             ->latest('submission_date')
             ->latest('id')
             ->paginate(10)
