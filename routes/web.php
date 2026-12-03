@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Coordinator\ApplicationController as CoordinatorApplicationController;
 use App\Http\Controllers\Coordinator\DashboardController as CoordinatorDashboardController;
+use App\Http\Controllers\Coordinator\WarehouseController as CoordinatorWarehouseController;
 use App\Http\Controllers\Coordinator\DisbursementController;
 use App\Http\Controllers\Coordinator\ProgramController as CoordinatorProgramController;
 use App\Http\Controllers\Coordinator\RequirementTypeController;
@@ -67,6 +68,7 @@ Route::middleware(['auth', 'verified', 'role:coordinator'])
     ->name('coordinator.')
     ->group(function () {
         Route::get('/dashboard', [CoordinatorDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/warehouse', [CoordinatorWarehouseController::class, 'index'])->name('warehouse');
 
         Route::get('/programs', [CoordinatorProgramController::class, 'index'])->name('programs.index');
         Route::get('/programs/create', [CoordinatorProgramController::class, 'create'])->name('programs.create');

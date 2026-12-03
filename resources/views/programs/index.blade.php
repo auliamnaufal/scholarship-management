@@ -304,7 +304,7 @@
                     ['Buat akun & lengkapi biodata', 'Daftar sebagai mahasiswa lalu isi data diri, data akademik, kondisi keluarga, dan rekening bank.'],
                     ['Pilih beasiswa & kirim berkas', 'Pilih program yang sesuai dan isi formulir lalu unggah dokumen yang diminta seperti CV dan transkrip nilai.'],
                     ['Penilaian oleh reviewer', 'Reviewer memeriksa dan memberi skor pada berkas Anda. Status pendaftaran dapat dipantau kapan saja.'],
-                    ['Keputusan & pencairan dana', 'Koordinator menetapkan hasil akhir. Jika disetujui, dana dicairkan secara bertahap ke rekening Anda.'],
+                    ['Keputusan & pencairan dana', 'Admin menetapkan hasil akhir. Jika disetujui, dana dicairkan secara bertahap ke rekening Anda.'],
                 ] as $i => [$title, $text])
                     <li data-reveal style="--d: {{ $i * 120 }}ms" class="spotlight group relative rounded-2xl border border-slate-200 bg-slate-50 p-6 transition hover:-translate-y-1 hover:border-indigo-200 hover:bg-white hover:shadow-lg">
                         <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-700 font-display text-lg font-bold text-white transition group-hover:rotate-6 group-hover:scale-110">{{ $i + 1 }}</span>

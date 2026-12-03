@@ -83,7 +83,7 @@
             @endif
 
             @role('coordinator')
-                <p class="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Moderator') }}</p>
+                <p class="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Admin') }}</p>
                 <x-nav-link :href="route('coordinator.programs.index')" :active="request()->routeIs('coordinator.dashboard', 'coordinator.programs.*')">
                     <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
                         <line x1="4" y1="6" x2="20" y2="6" /><circle cx="9" cy="6" r="1.75" fill="currentColor" stroke="none" />
@@ -91,6 +91,12 @@
                         <line x1="4" y1="18" x2="20" y2="18" /><circle cx="7" cy="18" r="1.75" fill="currentColor" stroke="none" />
                     </svg>
                     {{ __('Scholarships Management') }}
+                </x-nav-link>
+                <x-nav-link :href="route('coordinator.warehouse')" :active="request()->routeIs('coordinator.warehouse')">
+                    <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" />
+                    </svg>
+                    {{ __('DW Dashboard') }}
                 </x-nav-link>
                 <x-nav-link :href="route('coordinator.applications.index')" :active="request()->routeIs('coordinator.applications.*')">
                     <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">

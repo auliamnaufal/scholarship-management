@@ -317,7 +317,7 @@
     "The application will be marked as rejected. This decision cannot be changed.": "Pendaftaran akan ditandai ditolak. Keputusan ini tidak dapat diubah.",
     "The application will be withdrawn and cannot be restored. You may apply again for a different semester while the scholarship is still open.": "Pendaftaran akan ditarik dan tidak dapat dikembalikan. Anda dapat mendaftar lagi untuk semester yang berbeda selama beasiswa masih dibuka.",
     "The budget is shared equally: each recipient receives": "Anggaran dibagi rata: tiap penerima mendapat",
-    "The coordinator has decided, so this review is now locked.": "Koordinator sudah memutuskan sehingga penilaian ini tidak dapat diubah lagi.",
+    "The coordinator has decided, so this review is now locked.": "Admin sudah memutuskan sehingga penilaian ini tidak dapat diubah lagi.",
     "The program has only %s left in its budget.": "Sisa anggaran program ini hanya %s.",
     "The program has only :max left in its budget.": "Sisa anggaran program ini hanya :max.",
     "The student will receive Rp :amount, the same as every recipient of this scholarship. This decision cannot be changed.": "Mahasiswa akan menerima Rp :amount, sama seperti setiap penerima beasiswa ini. Keputusan ini tidak dapat diubah.",
