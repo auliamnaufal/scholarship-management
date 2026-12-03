@@ -1,0 +1,6 @@
+kode_oltp;nama_status;kategori
+approved;Diterima;"Sudah diputuskan"
+rejected;Ditolak;"Sudah diputuskan"
+cancelled;Dibatalkan;Dibatalkan
+submitted;Diajukan;"Masih diproses"
+under_review;"Sedang direview";"Masih diproses"
