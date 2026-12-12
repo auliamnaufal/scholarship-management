@@ -69,6 +69,7 @@ Route::middleware(['auth', 'verified', 'role:coordinator'])
     ->group(function () {
         Route::get('/dashboard', [CoordinatorDashboardController::class, 'index'])->name('dashboard');
         Route::get('/warehouse', [CoordinatorWarehouseController::class, 'index'])->name('warehouse');
+        Route::post('/warehouse/query', [CoordinatorWarehouseController::class, 'query'])->name('warehouse.query');
 
         Route::get('/programs', [CoordinatorProgramController::class, 'index'])->name('programs.index');
         Route::get('/programs/create', [CoordinatorProgramController::class, 'create'])->name('programs.create');

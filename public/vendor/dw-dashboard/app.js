@@ -1,12 +1,12 @@
 /* =====================================================================
    EduFund · Dashboard eksekutif
-   Database dw_edufund.sqlite dimuat di browser (sql.js). Semua angka,
-   grafik, dan tabel dihitung dengan query ke data warehouse; filter global
-   (slice/dice) dan klik grafik (drill-down/roll-up) mengubah query itu.
+   Seluruh angka, grafik, dan tabel dihitung dari kueri SQL yang dijalankan
+   langsung ke basis data data warehouse (MySQL) melalui endpoint PHP.
+   Filter global (slice/dice) dan klik grafik (drill-down/roll-up) mengubah
+   kueri itu; peramban tidak menyimpan salinan data.
    ===================================================================== */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-let db = null;
 
 /* ---------- format ---------- */
 const nf0 = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
@@ -30,14 +30,22 @@ const FAK_SHORT = { "Fakultas Ekonomi dan Bisnis": "FEB", "Fakultas Ilmu Kompute
 const fak = v => FAK_SHORT[v] || v;
 const role = v => String(v ?? "").replaceAll("Koordinator", "Admin");
 
-/* ---------- query ---------- */
-function q(sql) {
-  const res = db.exec(sql);
-  if (!res.length) return [];
-  const { columns, values } = res[0];
+/* ---------- query ke data warehouse (MySQL) ---------- */
+async function q(sql) {
+  const res = await fetch(window.DW_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json", "X-CSRF-TOKEN": window.DW_CSRF },
+    body: JSON.stringify({ sql }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message || `Kueri gagal (HTTP ${res.status})`);
+  }
+  const { columns, values } = await res.json();
+  if (!columns.length) return [];
   return values.map(r => Object.fromEntries(columns.map((c, i) => [c, r[i]])));
 }
-const one = sql => q(sql)[0] || {};
+const one = async sql => (await q(sql))[0] || {};
 const J = {
   cair: "fact_pencairan f JOIN dim_waktu w ON w.waktu_key = f.waktu_key JOIN dim_mahasiswa m ON m.mahasiswa_key = f.mahasiswa_key JOIN dim_program p ON p.program_key = f.program_key",
   daftar: "fact_pendaftaran f JOIN dim_waktu w ON w.waktu_key = f.waktu_key JOIN dim_mahasiswa m ON m.mahasiswa_key = f.mahasiswa_key JOIN dim_program p ON p.program_key = f.program_key JOIN dim_status s ON s.status_key = f.status_key",
@@ -54,25 +62,30 @@ function where(extra = []) {
   if (FILTER.jenis) c.push(`p.jenis = ${lit(FILTER.jenis)}`);
   return c.length ? "WHERE " + c.join(" AND ") : "";
 }
-function initFilters() {
-  const vals = sql => q(sql).map(r => r.v);
+async function initFilters() {
+  const vals = async sql => (await q(sql)).map(r => r.v);
   const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  const kuartal = await vals("SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1");
+  const semester = await vals("SELECT semester_akademik v FROM dim_waktu GROUP BY 1 ORDER BY MIN(tanggal)");
+  const fakultas = await vals("SELECT DISTINCT fakultas v FROM dim_mahasiswa ORDER BY 1");
+  const sumber = await vals("SELECT DISTINCT sumber_dana v FROM dim_program ORDER BY 1");
+  const jenis = await vals("SELECT DISTINCT jenis v FROM dim_program ORDER BY 1");
   $("#fPeriode").innerHTML = opt("", "Periode: Semua") +
-    `<optgroup label="Kuartal 2026">${vals("SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1").map(v => opt(v, v)).join("")}</optgroup>` +
-    `<optgroup label="Semester akademik">${vals("SELECT semester_akademik v FROM dim_waktu GROUP BY 1 ORDER BY MIN(tanggal)").map(v => opt("sem:" + v, v)).join("")}</optgroup>`;
-  $("#fFakultas").innerHTML = opt("", "Fakultas: Semua") + vals("SELECT DISTINCT fakultas v FROM dim_mahasiswa ORDER BY 1").map(v => opt(v, v)).join("");
-  $("#fSumber").innerHTML = opt("", "Sumber: Semua") + vals("SELECT DISTINCT sumber_dana v FROM dim_program ORDER BY 1").map(v => opt(v, v)).join("");
-  $("#fJenis").innerHTML = opt("", "Jenis: Semua") + vals("SELECT DISTINCT jenis v FROM dim_program ORDER BY 1").map(v => opt(v, v)).join("");
+    `<optgroup label="Kuartal 2026">${kuartal.map(v => opt(v, v)).join("")}</optgroup>` +
+    `<optgroup label="Semester akademik">${semester.map(v => opt("sem:" + v, v)).join("")}</optgroup>`;
+  $("#fFakultas").innerHTML = opt("", "Fakultas: Semua") + fakultas.map(v => opt(v, v)).join("");
+  $("#fSumber").innerHTML = opt("", "Sumber: Semua") + sumber.map(v => opt(v, v)).join("");
+  $("#fJenis").innerHTML = opt("", "Jenis: Semua") + jenis.map(v => opt(v, v)).join("");
   const map = { fPeriode: "periode", fFakultas: "fakultas", fSumber: "sumber", fJenis: "jenis" };
-  Object.entries(map).forEach(([id, k]) => $("#" + id).addEventListener("change", e => { FILTER[k] = e.target.value; filtersChanged(); }));
-  $("#fReset").onclick = () => { Object.keys(FILTER).forEach(k => (FILTER[k] = "")); Object.keys(map).forEach(id => ($("#" + id).value = "")); filtersChanged(); };
+  Object.entries(map).forEach(([id, k]) => $("#" + id).addEventListener("change", e => { FILTER[k] = e.target.value; filtersChanged().catch(console.error); }));
+  $("#fReset").onclick = () => { Object.keys(FILTER).forEach(k => (FILTER[k] = "")); Object.keys(map).forEach(id => ($("#" + id).value = "")); filtersChanged().catch(console.error); };
 }
-function filtersChanged() {
+async function filtersChanged() {
   const map = { fPeriode: "periode", fFakultas: "fakultas", fSumber: "sumber", fJenis: "jenis" };
   Object.entries(map).forEach(([id, k]) => $("#" + id).classList.toggle("on", !!FILTER[k]));
   $("#fReset").hidden = !Object.values(FILTER).some(Boolean);
   rendered.clear();
-  render(currentPage());
+  await render(currentPage());
 }
 
 /* ---------- warna (palet repo: indigo, sky, amber, emerald, slate) ---------- */
@@ -137,7 +150,7 @@ const DRILL = {
 };
 const DS = { pencairan: { dim: "waktu", path: [] }, pendaftaran: { dim: "waktu", path: [] }, penilaian: { dim: "waktu", path: [] } };
 
-function renderDrill(page) {
+async function renderDrill(page) {
   const cfg = DRILL[page], st = DS[page], dim = DIMS[st.dim];
   const lvl = dim.levels[st.path.length];
   const canDrill = st.path.length < dim.levels.length - 1;
@@ -155,10 +168,10 @@ function renderDrill(page) {
         : `<button type="button" data-up="${i}">${esc(t)}</button><svg class="ic ic-4"><use href="#i-right"/></svg>`).join("")
     }<span class="hint">${canDrill ? `Klik batang untuk rincian per ${dim.levels[st.path.length + 1].n}` : "Tingkat paling rinci"}</span></nav>
     <div class="chart-box tall"><canvas id="${id}"></canvas></div>`;
-  $$(".seg button", box).forEach(b => b.onclick = () => { DS[page] = { dim: b.dataset.d, path: [] }; renderDrill(page); });
-  $$("[data-up]", box).forEach(b => b.onclick = () => { st.path = st.path.slice(0, +b.dataset.up); renderDrill(page); });
+  $$(".seg button", box).forEach(b => b.onclick = () => { DS[page] = { dim: b.dataset.d, path: [] }; renderDrill(page).catch(console.error); });
+  $$("[data-up]", box).forEach(b => b.onclick = () => { st.path = st.path.slice(0, +b.dataset.up); renderDrill(page).catch(console.error); });
 
-  const rows = q(`SELECT ${lvl.e} c${cfg.series ? `, ${cfg.series} s` : ""}, ${cfg.m} v FROM ${cfg.join} ${where(conds)}
+  const rows = await q(`SELECT ${lvl.e} c${cfg.series ? `, ${cfg.series} s` : ""}, ${cfg.m} v FROM ${cfg.join} ${where(conds)}
                   GROUP BY ${lvl.e}${cfg.series ? ", s" : ""} ORDER BY ${order}`);
   const labels = [...new Set(rows.map(r => r.c))];
   const show = c => (lvl.short ? fak(c) : c);
@@ -173,7 +186,7 @@ function renderDrill(page) {
       scales: { x: { stacked: !!cfg.series, ...noGrid }, y },
       plugins: { legend: cfg.series ? undefined : { display: false }, tooltip: { callbacks: { label: x => `${x.dataset.label}: ${cfg.fmt(x.raw)}` } } },
       onHover: (e, els) => (e.native.target.style.cursor = canDrill && els.length ? "pointer" : "default"),
-      onClick: (e, els) => { if (!canDrill || !els.length) return; st.path.push(labels[els[0].index]); setTimeout(() => renderDrill(page)); },
+      onClick: (e, els) => { if (!canDrill || !els.length) return; st.path.push(labels[els[0].index]); setTimeout(() => { renderDrill(page).catch(console.error); }); },
     },
   });
 }
@@ -183,11 +196,11 @@ function renderDrill(page) {
    ===================================================================== */
 const PAGES = { ringkasan: "Ringkasan", pencairan: "Pencairan Dana", pendaftaran: "Pendaftaran Beasiswa", penilaian: "Penilaian Reviewer" };
 const pages = {
-  ringkasan() {
-    const c = one(`SELECT SUM(f.jumlah_dana) dana, COUNT(DISTINCT f.mahasiswa_key) pen FROM ${J.cair} ${where()}`);
-    const d = one(`SELECT SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.dana_dijanjikan) janji,
+  async ringkasan() {
+    const c = await one(`SELECT SUM(f.jumlah_dana) dana, COUNT(DISTINCT f.mahasiswa_key) pen FROM ${J.cair} ${where()}`);
+    const d = await one(`SELECT SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.dana_dijanjikan) janji,
                    SUM(f.jumlah_pendaftaran) - SUM(f.jumlah_diterima) - SUM(f.jumlah_ditolak) - SUM(f.jumlah_dibatalkan) proc FROM ${J.daftar} ${where()}`);
-    const r = one(`SELECT SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n FROM ${J.nilai} ${where()}`);
+    const r = await one(`SELECT SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n FROM ${J.nilai} ${where()}`);
     $("#sumStats").innerHTML =
       stat("cash", "indigo", "Dana dicairkan", F.rp(c.dana), d.janji ? `${F.pct(100 * c.dana / d.janji)} terserap` : "") +
       stat("doc", "sky", "Total pendaftaran", F.int(d.n)) +
@@ -195,8 +208,8 @@ const pages = {
       stat("star", "amber", "Rata-rata skor reviewer", F.dec1(r.avg));
 
     // serapan dana per sumber (drill-across DW 2 ↔ DW 1 lewat dim_program)
-    const janji = q(`SELECT p.sumber_dana s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY 1`);
-    const cair = Object.fromEntries(q(`SELECT p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1`).map(x => [x.s, x.v]));
+    const janji = await q(`SELECT p.sumber_dana s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY 1`);
+    const cair = Object.fromEntries((await q(`SELECT p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1`)).map(x => [x.s, x.v]));
     const ab = janji.filter(x => x.v > 0).map(x => ({ s: x.s, j: x.v, c: cair[x.s] || 0 })).sort((a, b) => b.j - a.j);
     $("#sumSerapan").innerHTML = ab.length ? `<ul class="absorb">${ab.map(x => {
       const p = 100 * x.c / x.j;
@@ -206,8 +219,8 @@ const pages = {
     }).join("")}</ul>` : `<div class="empty">Tidak ada dana yang dijanjikan untuk filter ini.</div>`;
 
     // antrean seleksi
-    const qs = q(`SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1`).map(x => x.v);
-    const qr = q(`SELECT w.kuartal k, s.nama_status s, SUM(f.jumlah_pendaftaran) v FROM ${J.daftar} ${where()} GROUP BY 1, 2`);
+    const qs = (await q(`SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1`)).map(x => x.v);
+    const qr = await q(`SELECT w.kuartal k, s.nama_status s, SUM(f.jumlah_pendaftaran) v FROM ${J.daftar} ${where()} GROUP BY 1, 2`);
     chart("chSumQueue", {
       type: "bar",
       data: { labels: qs, datasets: STATUS.map(s => ({ label: s, data: qs.map(k => qr.find(x => x.k === k && x.s === s)?.v || 0), backgroundColor: STATUS_COLOR[s] })) },
@@ -215,8 +228,8 @@ const pages = {
     });
 
     // pemerataan per fakultas
-    const fc = Object.fromEntries(q(`SELECT m.fakultas k, SUM(f.jumlah_dana) dana, COUNT(DISTINCT f.mahasiswa_key) pen FROM ${J.cair} ${where()} GROUP BY 1`).map(x => [x.k, x]));
-    const fd = q(`SELECT m.fakultas k, SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc FROM ${J.daftar} ${where()} GROUP BY 1 ORDER BY 1`);
+    const fc = Object.fromEntries((await q(`SELECT m.fakultas k, SUM(f.jumlah_dana) dana, COUNT(DISTINCT f.mahasiswa_key) pen FROM ${J.cair} ${where()} GROUP BY 1`)).map(x => [x.k, x]));
+    const fd = await q(`SELECT m.fakultas k, SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc FROM ${J.daftar} ${where()} GROUP BY 1 ORDER BY 1`);
     const fr = fd.map(x => ({ ...x, dana: fc[x.k]?.dana || 0, pen: fc[x.k]?.pen || 0 })).sort((a, b) => b.dana - a.dana);
     $("#sumFak").innerHTML = table(fr, [
       { label: "Fakultas", html: x => `<span class="strong" title="${esc(x.k)}">${esc(fak(x.k))}</span>` },
@@ -227,7 +240,7 @@ const pages = {
     ]);
 
     // penilaian reviewer: tabel ringkas yang longgar/ketat + rentang skor
-    const rv = q(`SELECT r.nama, r.peran, SUM(f.jumlah_penilaian) n, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, MIN(f.skor) mn, MAX(f.skor) mx FROM ${J.nilai} ${where()} GROUP BY r.reviewer_key`)
+    const rv = (await q(`SELECT r.nama, r.peran, SUM(f.jumlah_penilaian) n, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, MIN(f.skor) mn, MAX(f.skor) mx FROM ${J.nilai} ${where()} GROUP BY r.reviewer_key`))
       .map(x => ({ ...x, d: x.avg - r.avg })).filter(x => Math.abs(x.d) >= 5).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 5);
     $("#sumRev").innerHTML = rv.length ? table(rv, [
       { label: "Reviewer", html: x => `<span class="strong">${esc(x.nama)}</span><span class="sub">${esc(role(x.peran))}</span>` },
@@ -238,25 +251,25 @@ const pages = {
     ]) : `<div class="empty">Semua reviewer dalam rentang ±5 poin dari rata-rata.</div>`;
   },
 
-  pencairan() {
-    const k = one(`SELECT SUM(f.jumlah_dana) dana, SUM(f.jumlah_transaksi) trx, COUNT(DISTINCT f.mahasiswa_key) pen, COUNT(DISTINCT f.program_key) prog FROM ${J.cair} ${where()}`);
-    const janjiTot = one(`SELECT SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()}`).v;
+  async pencairan() {
+    const k = await one(`SELECT SUM(f.jumlah_dana) dana, SUM(f.jumlah_transaksi) trx, COUNT(DISTINCT f.mahasiswa_key) pen, COUNT(DISTINCT f.program_key) prog FROM ${J.cair} ${where()}`);
+    const janjiTot = (await one(`SELECT SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()}`)).v;
     $("#p1Stats").innerHTML =
       stat("cash", "indigo", "Total dana dicairkan", F.rp(k.dana), janjiTot ? `${F.pct(100 * k.dana / janjiTot)} terserap` : "") +
       stat("doc", "indigo", "Dana dijanjikan", F.rp(janjiTot)) +
       stat("swap", "sky", "Transaksi pencairan", F.int(k.trx)) +
       stat("users", "emerald", "Mahasiswa penerima", F.int(k.pen));
-    renderDrill("pencairan");
+    await renderDrill("pencairan");
 
-    const qs = q(`SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1`).map(x => x.v);
-    const src = q(`SELECT DISTINCT sumber_dana v FROM dim_program ORDER BY 1`).map(x => x.v);
-    const rows = q(`SELECT w.kuartal k, p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1, 2`);
+    const qs = (await q(`SELECT DISTINCT kuartal v FROM dim_waktu ORDER BY 1`)).map(x => x.v);
+    const src = (await q(`SELECT DISTINCT sumber_dana v FROM dim_program ORDER BY 1`)).map(x => x.v);
+    const rows = await q(`SELECT w.kuartal k, p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1, 2`);
     chart("chP1Src", {
       type: "bar",
       data: { labels: qs, datasets: src.map((s, i) => ({ label: s, data: qs.map(x => rows.find(r => r.k === x && r.s === s)?.v || 0), backgroundColor: SERIES[i % SERIES.length] })) },
       options: { scales: { x: { stacked: true, ...noGrid }, y: { stacked: true, ...rpAxis } }, plugins: { tooltip: rpTip } },
     });
-    const avg = q(`SELECT m.fakultas k, SUM(f.jumlah_dana) * 1.0 / COUNT(DISTINCT f.mahasiswa_key) v, COUNT(DISTINCT f.mahasiswa_key) n FROM ${J.cair} ${where()} GROUP BY 1 ORDER BY 2 DESC`);
+    const avg = await q(`SELECT m.fakultas k, SUM(f.jumlah_dana) * 1.0 / COUNT(DISTINCT f.mahasiswa_key) v, COUNT(DISTINCT f.mahasiswa_key) n FROM ${J.cair} ${where()} GROUP BY 1 ORDER BY 2 DESC`);
     chart("chP1Avg", {
       type: "bar",
       data: { labels: avg.map(r => fak(r.k)), datasets: [{ label: "Rata-rata beasiswa yang diterima", data: avg.map(r => r.v), backgroundColor: C.sky }] },
@@ -264,8 +277,8 @@ const pages = {
     });
 
     // dana dijanjikan (pindahan dari pendaftaran) vs dana dicairkan, per sumber dana
-    const jSrc = Object.fromEntries(q(`SELECT p.sumber_dana s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY 1`).map(x => [x.s, x.v]));
-    const cSrc = Object.fromEntries(q(`SELECT p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1`).map(x => [x.s, x.v]));
+    const jSrc = Object.fromEntries((await q(`SELECT p.sumber_dana s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY 1`)).map(x => [x.s, x.v]));
+    const cSrc = Object.fromEntries((await q(`SELECT p.sumber_dana s, SUM(f.jumlah_dana) v FROM ${J.cair} ${where()} GROUP BY 1`)).map(x => [x.s, x.v]));
     const sKeys = [...new Set([...Object.keys(jSrc), ...Object.keys(cSrc)])].sort();
     chart("chP1Janji", {
       type: "bar",
@@ -284,9 +297,9 @@ const pages = {
         <div class="bar ${p < 50 ? "low" : ""}" role="progressbar" aria-valuenow="${Math.round(p)}" aria-valuemin="0" aria-valuemax="100" aria-label="Serapan ${esc(x.s)}"><i style="width:${Math.min(100, p)}%"></i></div></li>`;
     }).join("")}</ul>` : `<div class="empty">Tidak ada dana yang dijanjikan untuk filter ini.</div>`;
 
-    const prog = q(`SELECT p.nama_program, p.sumber_dana, p.jenis, p.anggaran, SUM(f.jumlah_transaksi) trx, COUNT(DISTINCT f.mahasiswa_key) pen, SUM(f.jumlah_dana) dana
+    const prog = await q(`SELECT p.nama_program, p.sumber_dana, p.jenis, p.anggaran, SUM(f.jumlah_transaksi) trx, COUNT(DISTINCT f.mahasiswa_key) pen, SUM(f.jumlah_dana) dana
                     FROM ${J.cair} ${where()} GROUP BY p.program_key ORDER BY dana DESC`);
-    const progJanji = Object.fromEntries(q(`SELECT p.nama_program s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY p.nama_program`).map(x => [x.s, x.v]));
+    const progJanji = Object.fromEntries((await q(`SELECT p.nama_program s, SUM(f.dana_dijanjikan) v FROM ${J.daftar} ${where()} GROUP BY p.nama_program`)).map(x => [x.s, x.v]));
     const progRows = prog.map(r => ({ ...r, janji: progJanji[r.nama_program] || 0 }));
     $("#p1Table").innerHTML = table(progRows, [
       { label: "Program", html: r => `<span class="strong">${esc(r.nama_program)}</span><span class="sub">${esc(r.sumber_dana)} · ${esc(r.jenis)}</span>` },
@@ -300,17 +313,17 @@ const pages = {
     ]);
   },
 
-  pendaftaran() {
-    const k = one(`SELECT SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.jumlah_ditolak) rej, SUM(f.jumlah_dibatalkan) can FROM ${J.daftar} ${where()}`);
+  async pendaftaran() {
+    const k = await one(`SELECT SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.jumlah_ditolak) rej, SUM(f.jumlah_dibatalkan) can FROM ${J.daftar} ${where()}`);
     const proc = k.n - k.acc - k.rej - k.can;
     $("#p2Stats").innerHTML =
       stat("doc", "indigo", "Total pendaftaran", F.int(k.n)) +
       stat("check", "emerald", "Diterima", F.int(k.acc)) +
       stat("swap", "sky", "Ditolak", F.int(k.rej)) +
       stat("clock", "amber", "Masih diproses", F.int(proc));
-    renderDrill("pendaftaran");
+    await renderDrill("pendaftaran");
 
-    const inc = q(`SELECT m.kelompok_penghasilan k, p.jenis j, 100.0 * SUM(f.jumlah_diterima) / SUM(f.jumlah_pendaftaran) v, SUM(f.jumlah_pendaftaran) n
+    const inc = await q(`SELECT m.kelompok_penghasilan k, p.jenis j, 100.0 * SUM(f.jumlah_diterima) / SUM(f.jumlah_pendaftaran) v, SUM(f.jumlah_pendaftaran) n
                    FROM ${J.daftar} ${where()} GROUP BY 1, 2
                    ORDER BY CASE m.kelompok_penghasilan WHEN '< Rp 5 jt' THEN 1 WHEN 'Rp 5 - 10 jt' THEN 2 WHEN '> Rp 10 jt' THEN 3 ELSE 4 END`);
     const ks = [...new Set(inc.map(r => r.k))], js = [...new Set(inc.map(r => r.j))].sort();
@@ -320,14 +333,14 @@ const pages = {
       options: { scales: { x: noGrid, y: { min: 0, max: 100, ticks: { callback: v => v + "%" }, ...gridY } },
         plugins: { tooltip: { callbacks: { label: x => `${x.dataset.label}: ${F.pct(x.raw)} dari ${inc.find(r => r.k === ks[x.dataIndex] && r.j === x.dataset.label)?.n ?? 0} pendaftar` } } } },
     });
-    const src = q(`SELECT p.sumber_dana k, SUM(f.jumlah_pendaftaran) v FROM ${J.daftar} ${where()} GROUP BY 1 ORDER BY 2 DESC`);
+    const src = await q(`SELECT p.sumber_dana k, SUM(f.jumlah_pendaftaran) v FROM ${J.daftar} ${where()} GROUP BY 1 ORDER BY 2 DESC`);
     chart("chP2Src", {
       type: "bar",
       data: { labels: src.map(r => r.k), datasets: [{ label: "Pendaftar", data: src.map(r => r.v), backgroundColor: C.indigo }] },
       options: { indexAxis: "y", scales: { x: gridY, y: noGrid }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `${F.int(x.raw)} pendaftar` } } } },
     });
 
-    const prog = q(`SELECT p.nama_program, p.sumber_dana, p.jenis, SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.jumlah_ditolak) rej,
+    const prog = await q(`SELECT p.nama_program, p.sumber_dana, p.jenis, SUM(f.jumlah_pendaftaran) n, SUM(f.jumlah_diterima) acc, SUM(f.jumlah_ditolak) rej,
                            SUM(f.jumlah_pendaftaran) - SUM(f.jumlah_diterima) - SUM(f.jumlah_ditolak) - SUM(f.jumlah_dibatalkan) proc
                     FROM ${J.daftar} ${where()} GROUP BY p.program_key ORDER BY n DESC`);
     $("#p2Table").innerHTML = table(prog, [
@@ -340,8 +353,8 @@ const pages = {
     ]);
   },
 
-  penilaian() {
-    const k = one(`SELECT SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n, COUNT(DISTINCT f.reviewer_key) rv,
+  async penilaian() {
+    const k = await one(`SELECT SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n, COUNT(DISTINCT f.reviewer_key) rv,
                           SUM(CASE WHEN s.nama_status = 'Diterima' THEN f.skor END) * 1.0 / SUM(CASE WHEN s.nama_status = 'Diterima' THEN f.jumlah_penilaian END) acc,
                           SUM(CASE WHEN s.nama_status = 'Ditolak' THEN f.skor END) * 1.0 / SUM(CASE WHEN s.nama_status = 'Ditolak' THEN f.jumlah_penilaian END) rej
                    FROM ${J.nilai} ${where()}`);
@@ -351,9 +364,9 @@ const pages = {
       stat("star", "amber", "Rata-rata skor", F.dec1(k.avg)) +
       stat("swap", "sky", "Selisih skor diterima vs ditolak", ok(gap) ? F.dec1(gap) + " poin" : "–") +
       stat("users", "emerald", "Reviewer aktif", F.int(k.rv));
-    renderDrill("penilaian");
+    await renderDrill("penilaian");
 
-    const bySt = q(`SELECT s.nama_status st, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n FROM ${J.nilai} ${where()} GROUP BY 1`)
+    const bySt = (await q(`SELECT s.nama_status st, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, SUM(f.jumlah_penilaian) n FROM ${J.nilai} ${where()} GROUP BY 1`))
       .sort((a, b) => STATUS.indexOf(a.st) - STATUS.indexOf(b.st));
     chart("chP3Status", {
       type: "bar",
@@ -361,7 +374,7 @@ const pages = {
       options: { scales: { x: noGrid, y: { min: 0, max: 100, ...gridY } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `Rata-rata ${F.dec1(x.raw)} · ${bySt[x.dataIndex].n} penilaian` } } } },
     });
 
-    const rev = q(`SELECT r.nama, r.peran, SUM(f.jumlah_penilaian) n, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, MIN(f.skor) mn, MAX(f.skor) mx
+    const rev = await q(`SELECT r.nama, r.peran, SUM(f.jumlah_penilaian) n, SUM(f.skor) * 1.0 / SUM(f.jumlah_penilaian) avg, MIN(f.skor) mn, MAX(f.skor) mx
                    FROM ${J.nilai} ${where()} GROUP BY r.reviewer_key ORDER BY avg DESC`);
     chart("chP3Range", {
       type: "bar",
@@ -392,12 +405,18 @@ const pages = {
    ===================================================================== */
 const rendered = new Set();
 const currentPage = () => { const id = (location.hash || "#ringkasan").slice(1); return PAGES[id] ? id : "ringkasan"; };
-function render(page) {
+async function render(page) {
   if (rendered.has(page)) return;
   rendered.add(page);
-  try { pages[page](); } catch (e) { console.error(e); }
+  try {
+    await pages[page]();
+  } catch (e) {
+    console.error(e);
+    $("#loadErr")?.remove();
+    $("#main").insertAdjacentHTML("afterbegin", `<div class="error" id="loadErr">Data warehouse tidak dapat dibaca: ${esc(e.message)}</div>`);
+  }
 }
-function route() {
+async function route() {
   const page = currentPage();
   $$(".page").forEach(p => p.classList.toggle("active", p.id === `page-${page}`));
   $$("#nav a").forEach(a => {
@@ -408,7 +427,7 @@ function route() {
   $("#pageTitle").textContent = PAGES[page];
   document.title = `${PAGES[page]} · EduFund`;
   setMenu(false);
-  render(page);
+  await render(page);
   window.scrollTo(0, 0);
 }
 
@@ -424,14 +443,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(fals
 
 (async function boot() {
   try {
-    const SQL = await initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` });
-    db = new SQL.Database(Uint8Array.from(atob(window.DW_BASE64), c => c.charCodeAt(0)));
-    $("#builtAt").innerHTML = `Data per ETL <b>${esc(String(window.DW_BUILT_AT).slice(0, 16))}</b>`;
-    initFilters();
+    await initFilters();
     $("#loading").remove();
     window.addEventListener("hashchange", route);
-    route();
+    await route();
   } catch (e) {
-    $("#loading").innerHTML = `<div class="error">Data warehouse tidak bisa dimuat: ${esc(e.message)}. Periksa koneksi internet lalu muat ulang halaman.</div>`;
+    $("#loading").innerHTML = `<div class="error">Data warehouse tidak bisa dimuat: ${esc(e.message)}. Periksa koneksi ke basis data dw_edufund lalu muat ulang halaman.</div>`;
   }
 })();

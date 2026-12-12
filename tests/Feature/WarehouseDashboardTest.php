@@ -23,8 +23,10 @@ class WarehouseDashboardTest extends TestCase
             ->assertSee('Pencairan Dana', false)
             ->assertSee('Penilaian Reviewer', false)
             ->assertSee('vendor/dw-dashboard/style.css', false)
-            ->assertSee('vendor/dw-dashboard/app.js', false)
-            ->assertSee('vendor/dw-dashboard/dw_edufund.js', false);
+            ->assertSee('vendor/dw-dashboard/app.js?v=3', false)
+            ->assertSee('DW_API', false)
+            ->assertDontSee('dw_edufund.js', false)
+            ->assertDontSee('sql-wasm', false);
     }
 
     public function test_student_cannot_open_warehouse_dashboard(): void

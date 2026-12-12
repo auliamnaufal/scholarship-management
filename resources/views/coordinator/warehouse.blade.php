@@ -6,6 +6,7 @@
 <title>EduFund · Dashboard Eksekutif</title>
 <meta name="description" content="Dashboard eksekutif data warehouse EduFund: pencairan dana, pendaftaran beasiswa, dan penilaian reviewer.">
 <meta name="theme-color" content="#0f172a">
+<meta name="csrf-token" content="{{ csrf_token() }}">
 <link rel="icon" type="image/svg+xml" href="{{ asset('vendor/dw-dashboard/favicon.svg') }}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -64,7 +65,7 @@
       <a href="#penilaian"><svg class="ic ic-5"><use href="#i-star"/></svg>Penilaian Reviewer</a>
       <a href="{{ route('coordinator.dashboard') }}"><svg class="ic ic-5"><use href="#i-right"/></svg>Kembali ke Admin</a>
     </nav>
-    <div class="side-foot" id="builtAt">Memuat data…</div>
+    <div class="side-foot" id="builtAt">Data per ETL <b>{{ $builtAt ?? '—' }}</b></div>
   </aside>
 
   <div class="main-col">
@@ -143,9 +144,11 @@
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script>
+  window.DW_API = @json(route('coordinator.warehouse.query'));
+  window.DW_CSRF = document.querySelector('meta[name="csrf-token"]').content;
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="{{ asset('vendor/dw-dashboard/dw_edufund.js') }}"></script>
-<script src="{{ asset('vendor/dw-dashboard/app.js') }}?v=2"></script>
+<script src="{{ asset('vendor/dw-dashboard/app.js') }}?v=3"></script>
 </body>
 </html>
